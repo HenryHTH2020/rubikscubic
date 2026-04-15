@@ -1,0 +1,6 @@
+now all the training starts from a perfect cube.
+
+
+We can always preset some closed to target states with good value. 
+
+I want to calculate how many different symmetric state we can get from a perfect cube after a fixed small number of scrambles.
