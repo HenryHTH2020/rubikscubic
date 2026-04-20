@@ -10,6 +10,7 @@ Coord = tuple[int, int, int]
 FACE_ORDER = ("U", "D", "L", "R", "F", "B")
 FACE_TO_INDEX = {face: index for index, face in enumerate(FACE_ORDER)}
 INDEX_TO_FACE = {index: face for face, index in FACE_TO_INDEX.items()}
+IGNORED_PATCH_VALUE = -1
 
 
 def is_patch_coordinate(coord: Coord) -> bool:
@@ -89,6 +90,12 @@ def cubie_center(coord: Coord) -> Coord:
         return 0
 
     return tuple(clip(value) for value in coord)  # type: ignore[return-value]
+
+
+PATCH_COORDS_BY_CUBIE_CENTER: dict[Coord, tuple[Coord, ...]] = {
+    center: tuple(coord for coord in PATCH_COORDS if cubie_center(coord) == center)
+    for center in {cubie_center(coord) for coord in PATCH_COORDS}
+}
 
 
 def rotate_x(coord: Coord) -> Coord:
@@ -246,6 +253,32 @@ ALIGN_PLUS_FIRST_LAYER_TARGETS: dict[str, tuple[Coord, Coord]] = {
     "R": ((1, 0, -2), (2, 0, -1)),
     "B": ((0, -1, -2), (0, -2, -1)),
 }
+FIRST_LAYER_CORNER_TARGETS: dict[str, tuple[tuple[str, Coord], ...]] = {
+    "DFL": (
+        ("D", (-1, 1, -2)),
+        ("F", (-1, 2, -1)),
+        ("L", (-2, 1, -1)),
+    ),
+    "DFR": (
+        ("D", (1, 1, -2)),
+        ("F", (1, 2, -1)),
+        ("R", (2, 1, -1)),
+    ),
+    "DBL": (
+        ("D", (-1, -1, -2)),
+        ("B", (-1, -2, -1)),
+        ("L", (-2, -1, -1)),
+    ),
+    "DBR": (
+        ("D", (1, -1, -2)),
+        ("B", (1, -2, -1)),
+        ("R", (2, -1, -1)),
+    ),
+}
+FIRST_LAYER_OPPOSITE_CORNER_PAIRS: tuple[tuple[str, str], ...] = (
+    ("DFL", "DBR"),
+    ("DFR", "DBL"),
+)
 
 
 def solved_stickers() -> np.ndarray:
@@ -453,6 +486,47 @@ class Cube:
             count += sum(self.face_at(coord) == face for coord in coords)
         return count
 
+    def correct_first_layer_corner_names(self) -> tuple[str, ...]:
+        return tuple(
+            corner_name
+            for corner_name, targets in FIRST_LAYER_CORNER_TARGETS.items()
+            if all(self.face_at(coord) == face for face, coord in targets)
+        )
+
+    def number_of_correct_first_layer_corners(self) -> int:
+        return len(self.correct_first_layer_corner_names())
+
+    def has_correct_opposite_first_layer_corner_pair(self) -> bool:
+        correct_corners = set(self.correct_first_layer_corner_names())
+        return any(
+            first in correct_corners and second in correct_corners
+            for first, second in FIRST_LAYER_OPPOSITE_CORNER_PAIRS
+        )
+
+    def is_one_corner_first_layer_solved(self) -> bool:
+        return (
+            self.is_align_plus_first_layer_solved()
+            and self.number_of_correct_first_layer_corners() >= 1
+        )
+
+    def is_opposite_corners_first_layer_solved(self) -> bool:
+        return (
+            self.is_align_plus_first_layer_solved()
+            and self.has_correct_opposite_first_layer_corner_pair()
+        )
+
+    def is_three_corners_first_layer_solved(self) -> bool:
+        return (
+            self.is_align_plus_first_layer_solved()
+            and self.number_of_correct_first_layer_corners() >= 3
+        )
+
+    def is_four_corners_first_layer_solved(self) -> bool:
+        return (
+            self.is_align_plus_first_layer_solved()
+            and self.number_of_correct_first_layer_corners() >= 4
+        )
+
     def is_bottom_layer_solved(self) -> bool:
         if not self.is_face_solved("D"):
             return False
@@ -462,11 +536,16 @@ class Cube:
         return True
 
     def bottom_layer_state_key(self) -> tuple[int, ...]:
-        coords: list[Coord] = []
-        coords.extend(coord for row in FACE_GRID_COORDS["D"] for coord in row)
-        for face in ("L", "F", "R", "B"):
-            coords.extend(BOTTOM_LAYER_SIDE_COORDS[face])
-        return tuple(self.get(coord) for coord in coords)
+        target_color = FACE_TO_INDEX["D"]
+        tracked_coords: set[Coord] = set()
+        for cubie_coords in PATCH_COORDS_BY_CUBIE_CENTER.values():
+            if any(self.get(coord) == target_color for coord in cubie_coords):
+                tracked_coords.update(cubie_coords)
+
+        return tuple(
+            self.get(coord) if coord in tracked_coords else IGNORED_PATCH_VALUE
+            for coord in PATCH_COORDS
+        )
 
     def d_face_state_key(self) -> tuple[int, ...]:
         return tuple(
@@ -510,6 +589,30 @@ class Cube:
         if set(positions_by_face) != set(expected_faces):
             raise ValueError("Could not determine all D-edge cubie positions for align_plus_first_layer.")
         return tuple(positions_by_face[face] for face in expected_faces)
+
+    def align_plus_first_layer_symmetry_state_key(self) -> tuple[int, ...]:
+        target_color = FACE_TO_INDEX["D"]
+        edge_pairs: list[tuple[int, int]] = []
+
+        for coord in EDGE_PATCH_COORDS:
+            if self.get(coord) != target_color:
+                continue
+            partner_color = self.get(edge_partner_coord(coord))
+            edge_pairs.append((EDGE_PATCH_INDEX[coord], partner_color))
+
+        if len(edge_pairs) != 4:
+            raise ValueError(
+                "Could not determine all target edge cubies for "
+                "align_plus_first_layer_symmetry."
+            )
+
+        edge_pairs.sort()
+        flattened_pairs = tuple(
+            value
+            for edge_index, partner_color in edge_pairs
+            for value in (edge_index, partner_color)
+        )
+        return (target_color, *flattened_pairs)
 
     def d_patch_binary_state_key(self) -> tuple[int, ...]:
         coords: list[Coord] = []

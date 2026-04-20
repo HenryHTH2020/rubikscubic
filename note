@@ -4,3 +4,18 @@ now all the training starts from a perfect cube.
 We can always preset some closed to target states with good value. 
 
 I want to calculate how many different symmetric state we can get from a perfect cube after a fixed small number of scrambles.
+
+Full-color full-position symmetry counting:
+Use `python3 count_full_state_symmetry.py N` to enumerate full-color full-position states from the solved cube up to depth `N`, and collapse them by full cube symmetry.
+The symmetry set is always the full 48 cube symmetries: rotations around x/y/z plus mirror reflections.
+
+`exact_step_*` means distinct states reachable after exactly `N` moves.
+`new_distance_*` means states whose minimum distance from solved is exactly `N`.
+
+
+applies all symmetry transforms to the input state and picks the lexicographically smallest transformed state as the canonical key.
+
+
+Node generation speed is slower by about 20 times than that in the paper.
+My settings: 13.7k nodes/sec
+paper: 290k nodes/sec
